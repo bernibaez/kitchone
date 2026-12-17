@@ -21,6 +21,7 @@ import History from './pages/History';
 import Reports from './pages/Reports';
 import Config from './pages/Config';
 import Quotations from './pages/Quotations';
+import ElectronicInvoicing from './pages/ElectronicInvoicing';
 
 function AppContent() {
   const { user, profile, loading } = useAuth();
@@ -58,6 +59,8 @@ function AppContent() {
         return <Sales onNavigate={setCurrentPage} />;
       case 'quotations':
         return <Quotations onNavigate={setCurrentPage} />;
+      case 'electronic-invoicing':
+        return <ElectronicInvoicing />;
       case 'orders':
         return <Orders />;
       case 'kitchen':

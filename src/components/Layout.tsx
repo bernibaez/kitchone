@@ -59,6 +59,7 @@ const GROUPS: MenuGroup[] = [
       { id: 'kitchen', label: 'Cocina', icon: (c) => <ChefHat className={c} />, roles: ['admin', 'cocinero'], badge: 'kitchen' },
       { id: 'sales', label: 'Facturación', icon: (c) => <Receipt className={c} />, roles: ['admin', 'mesero'] },
       { id: 'quotations', label: 'Cotizaciones', icon: (c) => <FileText className={c} />, roles: ['admin', 'mesero'] },
+      { id: 'electronic-invoicing', label: 'Facturación e-CF', icon: (c) => <FileText className={c} />, roles: ['admin', 'cajero'] },
       { id: 'tables', label: 'Mesas', icon: (c) => <Armchair className={c} />, roles: ['admin'] },
     ],
   },

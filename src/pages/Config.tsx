@@ -1,35 +1,55 @@
 import { useEffect, useState } from 'react';
+import { ChevronRight, Eye } from 'lucide-react';
 import { useConfig } from '../contexts/ConfigContext';
 import { useToast } from '../components/ui/Toast';
-import {
-  PageHeader,
-  Button,
-  Panel,
-  Drawer,
-} from '../components/ui';
-import {
-  Save,
-  Building2,
-  FileText,
-  MapPin,
-  Phone,
-  Instagram,
-  Facebook,
-  Twitter,
-  Coins,
-  Percent,
-  Eye,
-  Maximize,
-  Type,
-} from 'lucide-react';
+import { Button, Drawer, Switch } from '../components/ui';
+import { supabase } from '../lib/supabase';
 import { generateInvoicePDF } from '../lib/invoice';
 
+type ConfigTab = 'profile' | 'taxes' | 'invoice' | 'social';
+
+const TABS: Array<{ id: ConfigTab; label: string }> = [
+  { id: 'profile', label: 'Perfil' },
+  { id: 'taxes', label: 'Impuestos y moneda' },
+  { id: 'invoice', label: 'Diseño de factura' },
+  { id: 'social', label: 'Redes sociales' },
+];
+
+const PAPER_LABELS: Record<string, string> = {
+  'ticket-80': 'Ticket 80mm',
+  'ticket-58': 'Ticket 58mm',
+  a4: 'Hoja A4',
+  letter: 'Carta (Letter)',
+};
+
+function getInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'KO';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+const INPUT_CLASS =
+  'h-11 w-full rounded-[11px] border border-line bg-surface px-3.5 text-[14px] text-fg outline-none transition-colors placeholder:text-muted focus:border-ink focus:ring-2 focus:ring-ink/10';
+
+const TEXTAREA_CLASS =
+  'w-full rounded-[11px] border border-line bg-surface px-3.5 py-2.5 text-[14px] text-fg outline-none transition-colors placeholder:text-muted focus:border-ink focus:ring-2 focus:ring-ink/10 resize-none';
+
+const LABEL_CLASS = 'mb-1.5 block text-[13px] font-semibold text-fg';
+
 export default function Config() {
-  const { config, updateConfig, loading } = useConfig();
+  const { config, updateConfig, loading, formatMoney } = useConfig();
   const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState<ConfigTab>('profile');
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [showPreviewDrawer, setShowPreviewDrawer] = useState(false);
+
+  const [monthlyStats, setMonthlyStats] = useState({
+    salesCount: 0,
+    avgTicket: 0,
+    activeDishes: 0,
+  });
 
   const [formData, setFormData] = useState({
     restaurant_name: '',
@@ -78,6 +98,41 @@ export default function Config() {
       });
     }
   }, [config]);
+
+  useEffect(() => {
+    let alive = true;
+    const loadMonthlyStats = async () => {
+      try {
+        const now = new Date();
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+
+        const [salesRes, dishesRes] = await Promise.all([
+          supabase.from('sales').select('id, total').gte('created_at', startOfMonth),
+          supabase.from('dishes').select('id', { count: 'exact', head: true }).eq('is_active', true),
+        ]);
+
+        if (!alive) return;
+
+        const salesRows = (!salesRes.error && salesRes.data ? salesRes.data : []) as Array<{
+          id: string;
+          total: number;
+        }>;
+        const salesCount = salesRows.length;
+        const totalSum = salesRows.reduce((sum, s) => sum + (Number(s.total) || 0), 0);
+        const avgTicket = salesCount > 0 ? totalSum / salesCount : 0;
+        const activeDishes = !dishesRes.error && typeof dishesRes.count === 'number' ? dishesRes.count : 0;
+
+        setMonthlyStats({ salesCount, avgTicket, activeDishes });
+      } catch {
+        // Silencioso: no bloquear Configuración si falla el resumen
+      }
+    };
+
+    loadMonthlyStats();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -174,210 +229,193 @@ export default function Config() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64 text-muted text-sm">
+      <div className="flex h-64 items-center justify-center text-sm text-muted">
         Cargando configuración...
       </div>
     );
   }
 
+  const activeTabLabel = TABS.find((t) => t.id === activeTab)?.label ?? 'Perfil';
+  const monthName = new Intl.DateTimeFormat('es-DO', { month: 'long' }).format(new Date());
+  const paperLabel = PAPER_LABELS[formData.invoice_paper_size] || formData.invoice_paper_size;
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Configuración del Negocio"
-        description="Ajustes de facturación, identidad del restaurante y diseño de comprobantes"
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              leftIcon={<Eye className="h-4 w-4" />}
-              onClick={handlePreview}
-            >
-              Vista Previa Ticket
-            </Button>
-            <Button
-              variant="pri"
-              leftIcon={<Save className="h-4 w-4" />}
-              loading={saving}
-              onClick={(e) => handleSubmit(e)}
-            >
-              Guardar Configuración
-            </Button>
-          </div>
-        }
-      />
+      {/* Breadcrumb dinámico de 3 niveles + Encabezado limpio */}
+      <div>
+        <nav aria-label="Ruta" className="mb-2">
+          <ol className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+            <li>Cuenta</li>
+            <li>
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </li>
+            <li>Configuración</li>
+            <li>
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </li>
+            <li className="font-medium text-fg">{activeTabLabel}</li>
+          </ol>
+        </nav>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Columna Izquierda: Identidad y Contacto */}
-        <div className="space-y-6">
-          {/* Identidad */}
-          <Panel
-            title="Identidad del Restaurante"
-            description="Información que encabezará tickets y reportes fiscales"
-          >
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Nombre del Establecimiento *
-                </label>
-                <div className="relative">
+        <h1 className="font-display text-[32px] font-bold leading-tight tracking-[-0.02em] text-fg">
+          Configuración
+        </h1>
+        <p className="mt-1 text-[14px] text-muted">
+          Perfil del restaurante, impuestos, diseño de comprobantes y canales de contacto.
+        </p>
+      </div>
+
+      {/* Pestañas subrayadas horizontales */}
+      <div
+        role="tablist"
+        aria-label="Secciones de configuración"
+        className="hide-scrollbar flex gap-6 overflow-x-auto border-b border-line"
+      >
+        {TABS.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`-mb-px whitespace-nowrap border-b-2 pb-3 pt-1 text-[13.5px] transition-colors ${
+                active
+                  ? 'border-ink font-semibold text-fg'
+                  : 'border-transparent font-medium text-muted hover:text-fg'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Composición asimétrica de 2 columnas */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* Columna Izquierda: Tarjeta blanca principal */}
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-[18px] border border-line bg-surface p-6 shadow-[0_1px_3px_rgba(16,24,40,0.03)] sm:p-7 lg:col-span-7"
+        >
+          {activeTab === 'profile' && (
+            <div>
+              <h2 className="text-[16px] font-bold text-fg">Perfil del restaurante</h2>
+              <p className="mt-0.5 text-[13px] text-muted">
+                Cómo aparece tu negocio en facturas, tickets y reportes
+              </p>
+
+              {/* Avatar circular grande + Identidad */}
+              <div className="mb-6 mt-5 flex items-center gap-4">
+                <div
+                  className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-line/80 bg-surface-2 font-display text-[20px] font-bold text-fg"
+                  aria-hidden
+                >
+                  {getInitials(formData.restaurant_name || 'Kitch One')}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-[17px] font-bold leading-snug text-fg">
+                    {formData.restaurant_name || 'Mi Restaurante'}
+                  </div>
+                  <div className="mt-0.5 truncate text-[13px] text-muted">
+                    {formData.business_id ? `RNC ${formData.business_id}` : 'Sin RNC registrado'} · Moneda {formData.currency}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={LABEL_CLASS}>Nombre del restaurante</label>
                   <input
                     type="text"
                     required
                     value={formData.restaurant_name}
                     onChange={(e) => setFormData({ ...formData, restaurant_name: e.target.value })}
                     placeholder="Ej. Kitch One Restaurant"
-                    className="field pl-9"
+                    className={INPUT_CLASS}
                   />
-                  <Building2 className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  RNC / Registro Fiscal
-                </label>
-                <div className="relative">
+                <div>
+                  <label className={LABEL_CLASS}>RNC / Identificación fiscal</label>
                   <input
                     type="text"
                     value={formData.business_id}
                     onChange={(e) => setFormData({ ...formData, business_id: e.target.value })}
                     placeholder="Ej. 1-31-12345-6"
-                    className="field pl-9"
+                    className={INPUT_CLASS}
                   />
-                  <FileText className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
-              </div>
-            </div>
-          </Panel>
 
-          {/* Contacto */}
-          <Panel
-            title="Datos de Contacto"
-            description="Ubicación física y teléfono que verán los comensales"
-          >
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Dirección
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    placeholder="Av. Winston Churchill #105, Santo Domingo"
-                    className="field pl-9"
-                  />
-                  <MapPin className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Teléfono de Contacto
-                </label>
-                <div className="relative">
+                <div>
+                  <label className={LABEL_CLASS}>Teléfono</label>
                   <input
                     type="tel"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="809-555-0199"
-                    className="field pl-9"
+                    className={INPUT_CLASS}
                   />
-                  <Phone className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
+
+                <div>
+                  <label className={LABEL_CLASS}>Dirección</label>
+                  <input
+                    type="text"
+                    value={formData.address}
+                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    placeholder="Av. Winston Churchill #105, Santo Domingo"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <label className={LABEL_CLASS}>Firma o mensaje de agradecimiento</label>
+                <input
+                  type="text"
+                  value={formData.purchase_message}
+                  onChange={(e) => setFormData({ ...formData, purchase_message: e.target.value })}
+                  placeholder="— Gracias por su visita, Kitch One"
+                  className={INPUT_CLASS}
+                />
+                <p className="mt-2 text-[12.5px] text-muted">
+                  Se añade al pie de cada factura y ticket impreso para tus clientes.
+                </p>
+              </div>
+
+              <div className="mt-7 flex justify-end">
+                <Button type="submit" variant="pri" loading={saving}>
+                  Guardar perfil
+                </Button>
               </div>
             </div>
-          </Panel>
+          )}
 
-          {/* Redes Sociales */}
-          <Panel
-            title="Redes Sociales"
-            description="Perfiles para imprimir en el pie del comprobante"
-          >
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                  Instagram
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={formData.social_instagram}
-                    onChange={(e) => setFormData({ ...formData, social_instagram: e.target.value })}
-                    placeholder="@kitchonerest"
-                    className="field pl-9"
-                  />
-                  <Instagram className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-              </div>
+          {activeTab === 'taxes' && (
+            <div>
+              <h2 className="text-[16px] font-bold text-fg">Parámetros fiscales y moneda</h2>
+              <p className="mt-0.5 text-[13px] text-muted">
+                Moneda operativa, tasa de ITBIS por defecto y notas legales del comprobante
+              </p>
 
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                  Facebook
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={formData.social_facebook}
-                    onChange={(e) => setFormData({ ...formData, social_facebook: e.target.value })}
-                    placeholder="facebook.com/kitchone"
-                    className="field pl-9"
-                  />
-                  <Facebook className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1">
-                  Twitter / X
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={formData.social_twitter}
-                    onChange={(e) => setFormData({ ...formData, social_twitter: e.target.value })}
-                    placeholder="@kitchone"
-                    className="field pl-9"
-                  />
-                  <Twitter className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-              </div>
-            </div>
-          </Panel>
-        </div>
-
-        {/* Columna Derecha: Facturación y Diseño de Ticket */}
-        <div className="space-y-6">
-          {/* Parámetros fiscales */}
-          <Panel
-            title="Moneda e Impuestos"
-            description="Tasa de ITBIS / IVA e importe monetario del sistema"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Moneda Base
-                </label>
-                <div className="relative">
+              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={LABEL_CLASS}>Moneda base</label>
                   <select
                     value={formData.currency}
                     onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                    className="field pl-9"
+                    className={INPUT_CLASS}
                   >
                     <option value="DOP">Peso Dominicano (DOP)</option>
                     <option value="USD">Dólar Estadounidense (USD)</option>
                     <option value="EUR">Euro (EUR)</option>
                   </select>
-                  <Coins className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Impuesto por Defecto (%)
-                </label>
-                <div className="relative">
+                <div>
+                  <label className={LABEL_CLASS}>Impuesto por defecto (%)</label>
                   <input
                     type="number"
                     step="0.1"
@@ -387,180 +425,284 @@ export default function Config() {
                     value={formData.tax_percentage}
                     onChange={(e) => setFormData({ ...formData, tax_percentage: e.target.value })}
                     placeholder="18"
-                    className="field pl-9"
+                    className={INPUT_CLASS}
                   />
-                  <Percent className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
+              </div>
+
+              <div className="mt-4">
+                <label className={LABEL_CLASS}>Pie legal de factura</label>
+                <textarea
+                  rows={2}
+                  value={formData.invoice_footer}
+                  onChange={(e) => setFormData({ ...formData, invoice_footer: e.target.value })}
+                  placeholder="No se aceptan devoluciones en platillos ya servidos."
+                  className={TEXTAREA_CLASS}
+                />
+                <p className="mt-2 text-[12.5px] text-muted">
+                  Texto legal o política de devoluciones visible al final del comprobante.
+                </p>
+              </div>
+
+              <div className="mt-7 flex justify-end">
+                <Button type="submit" variant="pri" loading={saving}>
+                  Guardar impuestos
+                </Button>
               </div>
             </div>
-          </Panel>
+          )}
 
-          {/* Personalización de ticket PDF */}
-          <Panel
-            title="Diseño de Facturas y Tickets"
-            description="Formato, plantilla y elementos visibles en la impresión"
-          >
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-2">
-                  Plantilla de Diseño
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['modern', 'classic', 'minimalist'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, invoice_template: t })}
-                      className={`p-2.5 rounded-lg border text-xs font-semibold transition-all ${
-                        formData.invoice_template === t
-                          ? 'border-accent bg-accent/10 text-accent font-bold'
-                          : 'border-line bg-surface-2 text-muted hover:text-fg'
-                      }`}
-                    >
-                      {t === 'modern' ? 'Moderna' : t === 'classic' ? 'Clásica' : 'Minimalista'}
-                    </button>
-                  ))}
+          {activeTab === 'invoice' && (
+            <div>
+              <h2 className="text-[16px] font-bold text-fg">Diseño de facturas y tickets</h2>
+              <p className="mt-0.5 text-[13px] text-muted">
+                Plantilla gráfica, formato de papel térmico o A4 y bloques visibles
+              </p>
+
+              <div className="mt-5">
+                <label className={LABEL_CLASS}>Plantilla de diseño</label>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(['modern', 'classic', 'minimalist'] as const).map((t) => {
+                    const active = formData.invoice_template === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, invoice_template: t })}
+                        className={`h-10 rounded-[11px] border text-[13px] font-semibold transition-colors ${
+                          active
+                            ? 'border-ink bg-ink text-ink-on'
+                            : 'border-line bg-surface text-fg hover:bg-surface-2'
+                        }`}
+                      >
+                        {t === 'modern' ? 'Moderna' : t === 'classic' ? 'Clásica' : 'Minimalista'}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                    Tamaño de Papel
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={formData.invoice_paper_size}
-                      onChange={(e) => setFormData({ ...formData, invoice_paper_size: e.target.value })}
-                      className="field pl-9"
-                    >
-                      <option value="ticket-80">Ticket Térmico 80mm</option>
-                      <option value="ticket-58">Ticket Térmico 58mm</option>
-                      <option value="a4">Hoja A4</option>
-                      <option value="letter">Carta (Letter)</option>
-                    </select>
-                    <Maximize className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <label className={LABEL_CLASS}>Tamaño de papel</label>
+                  <select
+                    value={formData.invoice_paper_size}
+                    onChange={(e) => setFormData({ ...formData, invoice_paper_size: e.target.value })}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="ticket-80">Ticket Térmico 80mm</option>
+                    <option value="ticket-58">Ticket Térmico 58mm</option>
+                    <option value="a4">Hoja A4</option>
+                    <option value="letter">Carta (Letter)</option>
+                  </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                    Tipografía
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={formData.invoice_font_family}
-                      onChange={(e) => setFormData({ ...formData, invoice_font_family: e.target.value })}
-                      className="field pl-9"
-                    >
-                      <option value="helvetica">Helvetica (Limpia)</option>
-                      <option value="courier">Courier (Ticket Mono)</option>
-                      <option value="times">Times New Roman</option>
-                    </select>
-                    <Type className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <label className={LABEL_CLASS}>Tipografía</label>
+                  <select
+                    value={formData.invoice_font_family}
+                    onChange={(e) => setFormData({ ...formData, invoice_font_family: e.target.value })}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="helvetica">Helvetica (Limpia)</option>
+                    <option value="courier">Courier (Ticket Mono)</option>
+                    <option value="times">Times New Roman</option>
+                  </select>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                    Tamaño de Fuente (pt)
-                  </label>
+                  <label className={LABEL_CLASS}>Tamaño de fuente (pt)</label>
                   <input
                     type="number"
                     min="8"
                     max="14"
                     value={formData.invoice_font_size}
                     onChange={(e) => setFormData({ ...formData, invoice_font_size: e.target.value })}
-                    className="field"
+                    className={INPUT_CLASS}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                    Color Acento
-                  </label>
+                  <label className={LABEL_CLASS}>Color de acento</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
                       value={formData.invoice_primary_color}
-                      onChange={(e) => setFormData({ ...formData, invoice_primary_color: e.target.value })}
-                      className="h-9 w-12 rounded-lg border border-line bg-surface cursor-pointer p-0.5"
+                      onChange={(e) =>
+                        setFormData({ ...formData, invoice_primary_color: e.target.value })
+                      }
+                      className="h-11 w-12 shrink-0 cursor-pointer rounded-[11px] border border-line bg-surface p-1"
                     />
                     <input
                       type="text"
                       value={formData.invoice_primary_color}
-                      onChange={(e) => setFormData({ ...formData, invoice_primary_color: e.target.value })}
-                      className="field text-xs uppercase font-mono"
+                      onChange={(e) =>
+                        setFormData({ ...formData, invoice_primary_color: e.target.value })
+                      }
+                      className={`${INPUT_CLASS} font-mono text-xs uppercase`}
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Casillas de verificación */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
-                <label className="flex items-center gap-2 p-2.5 rounded-lg border border-line bg-surface-2 cursor-pointer text-xs">
-                  <input
-                    type="checkbox"
-                    checked={formData.invoice_show_social}
-                    onChange={(e) => setFormData({ ...formData, invoice_show_social: e.target.checked })}
-                    className="rounded border-line text-accent focus:ring-accent"
-                  />
-                  <span className="font-medium text-fg">Redes Sociales</span>
-                </label>
-
-                <label className="flex items-center gap-2 p-2.5 rounded-lg border border-line bg-surface-2 cursor-pointer text-xs">
-                  <input
-                    type="checkbox"
+              <div className="mt-5 space-y-2.5">
+                <div className="flex items-center justify-between rounded-[12px] border border-line bg-surface-2/50 px-4 py-3">
+                  <div>
+                    <span className="block text-[13px] font-medium text-fg">Mostrar datos del cliente</span>
+                    <span className="block text-[12px] text-muted">
+                      Incluye el nombre y RNC del comensal en el encabezado del comprobante.
+                    </span>
+                  </div>
+                  <Switch
                     checked={formData.invoice_show_customer}
-                    onChange={(e) => setFormData({ ...formData, invoice_show_customer: e.target.checked })}
-                    className="rounded border-line text-accent focus:ring-accent"
+                    onChange={(checked) => setFormData({ ...formData, invoice_show_customer: checked })}
+                    label="Mostrar datos del cliente"
                   />
-                  <span className="font-medium text-fg">Datos Cliente</span>
-                </label>
+                </div>
 
-                <label className="flex items-center gap-2 p-2.5 rounded-lg border border-line bg-surface-2 cursor-pointer text-xs">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center justify-between rounded-[12px] border border-line bg-surface-2/50 px-4 py-3">
+                  <div>
+                    <span className="block text-[13px] font-medium text-fg">Mostrar redes sociales</span>
+                    <span className="block text-[12px] text-muted">
+                      Imprime tus perfiles configurados al pie del ticket.
+                    </span>
+                  </div>
+                  <Switch
+                    checked={formData.invoice_show_social}
+                    onChange={(checked) => setFormData({ ...formData, invoice_show_social: checked })}
+                    label="Mostrar redes sociales"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between rounded-[12px] border border-line bg-surface-2/50 px-4 py-3">
+                  <div>
+                    <span className="block text-[13px] font-medium text-fg">Mostrar código QR</span>
+                    <span className="block text-[12px] text-muted">
+                      Agrega el bloque de código QR para verificación y timbre fiscal.
+                    </span>
+                  </div>
+                  <Switch
                     checked={formData.invoice_show_qr}
-                    onChange={(e) => setFormData({ ...formData, invoice_show_qr: e.target.checked })}
-                    className="rounded border-line text-accent focus:ring-accent"
+                    onChange={(checked) => setFormData({ ...formData, invoice_show_qr: checked })}
+                    label="Mostrar código QR"
                   />
-                  <span className="font-medium text-fg">Código QR</span>
-                </label>
+                </div>
               </div>
 
-              {/* Textos de cortesía */}
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Mensaje de Agradecimiento
-                </label>
-                <textarea
-                  value={formData.purchase_message}
-                  onChange={(e) => setFormData({ ...formData, purchase_message: e.target.value })}
-                  rows={2}
-                  placeholder="¡Gracias por su visita! Esperamos verle pronto."
-                  className="field resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-muted uppercase tracking-wider mb-1.5">
-                  Pie de Factura
-                </label>
-                <textarea
-                  value={formData.invoice_footer}
-                  onChange={(e) => setFormData({ ...formData, invoice_footer: e.target.value })}
-                  rows={2}
-                  placeholder="No se aceptan devoluciones en platillos ya servidos."
-                  className="field resize-none"
-                />
+              <div className="mt-7 flex flex-wrap items-center justify-end gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  leftIcon={<Eye className="h-4 w-4" />}
+                  onClick={handlePreview}
+                >
+                  Vista previa
+                </Button>
+                <Button type="submit" variant="pri" loading={saving}>
+                  Guardar diseño
+                </Button>
               </div>
             </div>
-          </Panel>
-        </div>
-      </form>
+          )}
+
+          {activeTab === 'social' && (
+            <div>
+              <h2 className="text-[16px] font-bold text-fg">Canales y redes sociales</h2>
+              <p className="mt-0.5 text-[13px] text-muted">
+                Perfiles públicos impresos en el comprobante cuando la opción está activa
+              </p>
+
+              <div className="mt-5 space-y-4">
+                <div>
+                  <label className={LABEL_CLASS}>Instagram</label>
+                  <input
+                    type="text"
+                    value={formData.social_instagram}
+                    onChange={(e) => setFormData({ ...formData, social_instagram: e.target.value })}
+                    placeholder="@mirestaurante"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className={LABEL_CLASS}>Facebook</label>
+                  <input
+                    type="text"
+                    value={formData.social_facebook}
+                    onChange={(e) => setFormData({ ...formData, social_facebook: e.target.value })}
+                    placeholder="facebook.com/mirestaurante"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label className={LABEL_CLASS}>Twitter / X</label>
+                  <input
+                    type="text"
+                    value={formData.social_twitter}
+                    onChange={(e) => setFormData({ ...formData, social_twitter: e.target.value })}
+                    placeholder="@mirestaurante"
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-7 flex justify-end">
+                <Button type="submit" variant="pri" loading={saving}>
+                  Guardar redes
+                </Button>
+              </div>
+            </div>
+          )}
+        </form>
+
+        {/* Columna Derecha: Panel gris suave "Tu mes" */}
+        <aside className="rounded-[18px] border border-line/80 bg-surface-2/85 p-6 dark:bg-surface lg:col-span-5">
+          <h2 className="text-[16px] font-bold text-fg">Tu mes</h2>
+          <p className="mt-0.5 text-[13px] capitalize text-muted">{monthName} hasta hoy</p>
+
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            <div className="rounded-[13px] border border-line/70 bg-surface px-3.5 py-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:bg-surface-2">
+              <div className="truncate text-[12px] font-medium text-muted">Facturas</div>
+              <div className="tnum mt-1.5 font-display text-[20px] font-bold leading-tight text-fg">
+                {monthlyStats.salesCount}
+              </div>
+            </div>
+
+            <div className="rounded-[13px] border border-line/70 bg-surface px-3.5 py-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:bg-surface-2">
+              <div className="truncate text-[12px] font-medium text-muted">Ticket prom.</div>
+              <div
+                className="tnum mt-1.5 truncate font-display text-[17px] font-bold leading-tight text-fg sm:text-[18px]"
+                title={formatMoney(monthlyStats.avgTicket)}
+              >
+                {formatMoney(monthlyStats.avgTicket)}
+              </div>
+            </div>
+
+            <div className="rounded-[13px] border border-line/70 bg-surface px-3.5 py-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:bg-surface-2">
+              <div className="truncate text-[12px] font-medium text-muted">En carta</div>
+              <div className="tnum mt-1.5 font-display text-[20px] font-bold leading-tight text-fg">
+                {monthlyStats.activeDishes}
+              </div>
+            </div>
+          </div>
+
+          <p className="mt-4 text-[12.5px] leading-relaxed text-muted">
+            Tu operación factura actualmente en {formData.currency} con una tasa base del{' '}
+            {formData.tax_percentage || 0}% e impresión en formato {paperLabel}. Mantén el perfil y
+            el RNC actualizados para que cada ticket y reporte fiscal conserve validez.
+          </p>
+
+          <button
+            type="button"
+            onClick={handlePreview}
+            className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-fg hover:underline"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Probar vista previa de factura
+          </button>
+        </aside>
+      </div>
 
       {/* Drawer: Vista Previa del Ticket PDF */}
       <Drawer
@@ -570,7 +712,7 @@ export default function Config() {
         description="Representación exacta del PDF según la configuración actual"
         size="lg"
         footer={
-          <div className="flex items-center justify-between w-full">
+          <div className="flex w-full items-center justify-between">
             <span className="text-xs text-muted">
               Plantilla: {formData.invoice_template} · Papel: {formData.invoice_paper_size}
             </span>
@@ -581,15 +723,15 @@ export default function Config() {
         }
       >
         {previewUrl ? (
-          <div className="h-[600px] w-full rounded-xl overflow-hidden border border-line bg-surface-2">
+          <div className="h-[600px] w-full overflow-hidden rounded-xl border border-line bg-surface-2">
             <iframe
               src={previewUrl}
-              className="w-full h-full"
+              className="h-full w-full"
               title="Vista previa de factura"
             />
           </div>
         ) : (
-          <div className="py-24 text-center text-muted text-sm">
+          <div className="py-24 text-center text-sm text-muted">
             Generando vista previa...
           </div>
         )}

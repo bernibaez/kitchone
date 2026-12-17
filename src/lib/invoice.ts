@@ -41,6 +41,14 @@ export interface InvoiceData {
   template?: string;
   logoUrl?: string | null;
   showQr?: boolean;
+  // Campos fiscales e-CF DGII
+  encf?: string | null;
+  ecfType?: string | null;
+  buyerRnc?: string | null;
+  securityCode?: string | null;
+  qrUrl?: string | null;
+  dgiiStatus?: string | null;
+  legalTip?: number;
 }
 
 function formatCurrency(amount: number, currency = 'DOP'): string {

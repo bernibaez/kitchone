@@ -9,25 +9,25 @@
    ========================================================================== */
 @layer base {
   :root {
-    --c-bg: 246 243 238;
+    --c-bg: 247 248 250;
     --c-surface: 255 255 255;
-    --c-surface-2: 241 236 228;
-    --c-line: 227 221 210;
-    --c-line-strong: 207 199 185;
-    --c-fg: 29 33 30;
-    --c-muted: 92 98 92;
+    --c-surface-2: 241 243 246;
+    --c-line: 229 231 235;
+    --c-line-strong: 209 213 219;
+    --c-fg: 17 24 39;
+    --c-muted: 107 114 128;
 
     --c-accent: 228 87 15;          /* #E4570F naranja de marca */
     --c-accent-strong: 185 69 11;   /* texto/acciones naranjas con contraste AA */
     --c-accent-soft: 252 234 223;
     --c-on-accent: 255 255 255;
 
-    --c-ink: 39 54 43;              /* #27362B botones principales */
-    --c-ink-hover: 28 40 31;
+    --c-ink: 20 21 26;              /* #14151A carbón botones principales */
+    --c-ink-hover: 36 38 46;
     --c-on-ink: 255 255 255;
 
-    --c-ok: 39 107 67;
-    --c-ok-soft: 226 240 230;
+    --c-ok: 21 128 61;
+    --c-ok-soft: 224 245 231;
     --c-warn: 138 89 0;
     --c-warn-soft: 250 239 215;
     --c-bad: 192 53 43;
@@ -35,27 +35,27 @@
     --c-info: 44 100 176;
     --c-info-soft: 226 235 248;
 
-    --c-shadow: 40 30 20;
+    --c-shadow: 16 24 40;
     color-scheme: light;
   }
 
   .dark {
-    --c-bg: 17 19 17;
-    --c-surface: 25 28 25;
-    --c-surface-2: 33 37 33;
-    --c-line: 45 50 45;
-    --c-line-strong: 61 67 61;
-    --c-fg: 238 235 229;
-    --c-muted: 166 171 162;
+    --c-bg: 15 17 21;
+    --c-surface: 22 25 31;
+    --c-surface-2: 31 35 43;
+    --c-line: 43 48 59;
+    --c-line-strong: 58 65 78;
+    --c-fg: 243 244 246;
+    --c-muted: 156 163 175;
 
     --c-accent: 242 118 58;
     --c-accent-strong: 255 156 105;
     --c-accent-soft: 58 34 22;
     --c-on-accent: 28 13 4;
 
-    --c-ink: 232 227 214;
+    --c-ink: 243 244 246;
     --c-ink-hover: 255 255 255;
-    --c-on-ink: 21 24 21;
+    --c-on-ink: 17 24 39;
 
     --c-ok: 108 203 148;
     --c-ok-soft: 22 48 31;
